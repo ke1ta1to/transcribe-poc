@@ -17,7 +17,8 @@ cp .env.example .env
 ```
 
 - `OPENAI_API_KEY`
-- `OPENAI_REALTIME_MODEL` (例: `gpt-4o-mini-transcribe`)
+- `OPENAI_REALTIME_MODEL` (例: `gpt-4o-mini-realtime-preview`)
+- `OPENAI_TRANSCRIBE_MODEL` (例: `gpt-4o-mini-transcribe`)
 - `AWS_ACCESS_KEY_ID`
 - `AWS_SECRET_ACCESS_KEY`
 - `AWS_REGION` (既定: `ap-northeast-1`)

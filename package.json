@@ -6,6 +6,7 @@
     "dev": "concurrently -k \"pnpm:dev:server\" \"pnpm:dev:client\"",
     "dev:client": "vite",
     "dev:server": "tsx watch server/index.ts",
+    "start": "tsx server/index.ts",
     "build": "vite build",
     "preview": "vite preview"
   },

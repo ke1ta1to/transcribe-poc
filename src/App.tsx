@@ -218,7 +218,7 @@ const App = () => {
       ws.send(
         JSON.stringify({
           type: "config",
-          model: openAiModel,
+          transcriptionModel: openAiModel,
           language
         })
       );
@@ -456,7 +456,7 @@ const App = () => {
           </label>
           {engine === "openai" && (
             <label>
-              <span>OpenAI model</span>
+              <span>OpenAI transcription model</span>
               <select
                 value={openAiModel}
                 onChange={(event) => setOpenAiModel(event.target.value)}

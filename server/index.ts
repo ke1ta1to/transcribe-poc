@@ -1,6 +1,8 @@
 import "dotenv/config";
 import express from "express";
 import http from "http";
+import path from "path";
+import { fileURLToPath } from "url";
 import { WebSocket, WebSocketServer } from "ws";
 import {
   TranscribeStreamingClient,
@@ -11,14 +13,24 @@ import type { LanguageCode } from "@aws-sdk/client-transcribe-streaming";
 const PORT = Number(process.env.PORT ?? 8787);
 const OPENAI_API_KEY = process.env.OPENAI_API_KEY ?? "";
 const OPENAI_REALTIME_MODEL =
-  process.env.OPENAI_REALTIME_MODEL ?? "gpt-4o-mini-transcribe";
+  process.env.OPENAI_REALTIME_MODEL ?? "gpt-4o-mini-realtime-preview";
+const OPENAI_TRANSCRIBE_MODEL =
+  process.env.OPENAI_TRANSCRIBE_MODEL ?? "gpt-4o-mini-transcribe";
 const AWS_REGION = process.env.AWS_REGION ?? "ap-northeast-1";
 
 const app = express();
 const server = http.createServer(app);
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const distPath = path.resolve(__dirname, "../dist");
+
+app.use(express.static(distPath));
 
 app.get("/", (_req, res) => {
-  res.json({ ok: true });
+  res.sendFile(path.join(distPath, "index.html"), (err) => {
+    if (err) {
+      res.json({ ok: true });
+    }
+  });
 });
 
 const sendJson = (ws: WebSocket, payload: Record<string, unknown>) => {
@@ -83,7 +95,8 @@ const openAiWss = new WebSocketServer({ noServer: true });
 openAiWss.on("connection", (client) => {
   let openAiSocket: WebSocket | null = null;
   let ready = false;
-  let model = OPENAI_REALTIME_MODEL;
+  let realtimeModel = OPENAI_REALTIME_MODEL;
+  let transcriptionModel = OPENAI_TRANSCRIBE_MODEL;
 
   const connectOpenAi = () => {
     if (!OPENAI_API_KEY) {
@@ -95,7 +108,7 @@ openAiWss.on("connection", (client) => {
       return;
     }
 
-    const url = `wss://api.openai.com/v1/realtime?model=${model}`;
+    const url = `wss://api.openai.com/v1/realtime?model=${realtimeModel}`;
     openAiSocket = new WebSocket(url, {
       headers: {
         Authorization: `Bearer ${OPENAI_API_KEY}`
@@ -104,11 +117,13 @@ openAiWss.on("connection", (client) => {
 
     openAiSocket.on("open", () => {
       ready = true;
+      console.log("[openai] connected");
       sendJson(client, { type: "open", text: "OpenAI に接続しました" });
       openAiSocket?.send(
         JSON.stringify({
           type: "session.update",
           session: {
+            type: "realtime",
             audio: {
               input: {
                 format: {
@@ -116,7 +131,7 @@ openAiWss.on("connection", (client) => {
                   rate: 24000
                 },
                 transcription: {
-                  model
+                  model: transcriptionModel
                 }
               }
             }
@@ -148,9 +163,16 @@ openAiWss.on("connection", (client) => {
             ts: Date.now()
           });
         } else if (type === "error") {
+          const errorMessage =
+            (event.error && typeof event.error === "object"
+              ? (event.error as { message?: string }).message
+              : undefined) ??
+            (event.message as string) ??
+            "OpenAI でエラーが発生しました。";
+          console.error("[openai] error event:", event);
           sendJson(client, {
             type: "error",
-            message: (event.message as string) ?? "OpenAI でエラーが発生しました。"
+            message: errorMessage
           });
         }
       } catch {
@@ -161,12 +183,21 @@ openAiWss.on("connection", (client) => {
       }
     });
 
-    openAiSocket.on("close", () => {
+    openAiSocket.on("close", (code, reason) => {
       ready = false;
+      const reasonText = reason?.toString() || "";
+      console.warn("[openai] closed:", code, reasonText);
+      if (code !== 1000) {
+        sendJson(client, {
+          type: "error",
+          message: `OpenAI 接続が切断されました: ${code} ${reasonText}`.trim()
+        });
+      }
       sendJson(client, { type: "close", text: "OpenAI 接続が終了しました" });
     });
 
-    openAiSocket.on("error", () => {
+    openAiSocket.on("error", (error) => {
+      console.error("[openai] socket error:", error);
       sendJson(client, {
         type: "error",
         message: "OpenAI との接続でエラーが発生しました。"
@@ -179,10 +210,11 @@ openAiWss.on("connection", (client) => {
       try {
         const message = JSON.parse(data.toString()) as {
           type: string;
-          model?: string;
+          transcriptionModel?: string;
         };
         if (message.type === "config") {
-          model = message.model ?? OPENAI_REALTIME_MODEL;
+          transcriptionModel =
+            message.transcriptionModel ?? OPENAI_TRANSCRIBE_MODEL;
           connectOpenAi();
           return;
         }
